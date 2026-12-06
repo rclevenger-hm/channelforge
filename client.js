@@ -17,6 +17,7 @@ const els = {
   sourceForm: document.querySelector("#sourceForm"),
   playlistUrl: document.querySelector("#playlistUrl"),
   playlistText: document.querySelector("#playlistText"),
+  playlistStatus: document.querySelector("#playlistStatus"),
   clearData: document.querySelector("#clearData"),
   favoritesOnly: document.querySelector("#favoritesOnly"),
   searchInput: document.querySelector("#searchInput"),
@@ -51,6 +52,7 @@ function bindEvents() {
   });
   els.clearData.addEventListener("click", () => {
     cancelPlaylistLoad();
+    els.playlistStatus.textContent = "";
     stopPlayback();
     state.channels = [];
     localStorage.removeItem(STORAGE_KEY);
@@ -133,23 +135,37 @@ async function loadPlaylist() {
   cancelPlaylistLoad();
   const load = new AbortController();
   state.playlistLoad = load;
+  els.playlistStatus.textContent = "";
   try {
     const pasted = els.playlistText.value.trim();
-    let text = pasted;
-    if (!text && els.playlistUrl.value.trim()) {
-      text = await fetchPlaylistText(els.playlistUrl.value.trim(), load.signal);
+    const url = els.playlistUrl.value.trim();
+    if (!pasted && !url) {
+      els.playlistStatus.textContent = "Enter a playlist URL or paste M3U text.";
+      return;
     }
+    const text = pasted || await fetchPlaylistText(url, load.signal);
     // Cancellation can race with a response that has already completed. Only
     // the latest load may persist channels, even if fetch ignores the abort.
-    if (state.playlistLoad !== load || !text) return;
+    if (state.playlistLoad !== load) return;
     const channels = dedupeChannels(parseM3u(text));
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(channels));
+    if (!channels.length) {
+      els.playlistStatus.textContent = "No playable channels found. Use an M3U playlist with HTTP or HTTPS streams.";
+      return;
+    }
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(channels));
+    } catch {
+      els.playlistStatus.textContent = "Could not save the playlist in this browser. Check available storage and try again.";
+      return;
+    }
     stopPlayback();
     state.channels = channels;
     renderAll();
-  } catch (error) {
-    if (state.playlistLoad !== load) return;
-    throw error;
+  } catch {
+    if (state.playlistLoad === load) {
+      // Provider or browser errors can mention a private playlist URL.
+      els.playlistStatus.textContent = "Could not load the playlist. Check the source and try again.";
+    }
   } finally {
     if (state.playlistLoad === load) state.playlistLoad = null;
   }
@@ -188,7 +204,7 @@ function parseM3u(text) {
       };
       continue;
     }
-    if (/^https?:\/\//i.test(line) && pending) {
+    if (pending && /^https?:\/\//i.test(line) && safeHttpUrl(line)) {
       pending.url = line;
       pending.id = stableId(`${pending.name}|${pending.url}`);
       channels.push(pending);
