@@ -117,15 +117,19 @@ test("failure of the latest load preserves existing channels without reviving an
   await app.paste("Existing");
   const old = app.load("old");
   const latest = app.load("latest");
-  const rejected = assert.rejects(latest, /Latest failure/);
-  app.requests[1].reject(new Error("Latest failure"));
-  await rejected;
+  app.requests[1].reject(new Error("Latest failure: private source URL"));
+  await latest;
+  const status = app.elements.get("#playlistStatus");
+  assert.match(status.textContent, /Could not load the playlist/);
+  assert.doesNotMatch(status.textContent, /private source URL/);
   finish(app.requests[0], "Old");
   await old;
+  assert.match(status.textContent, /Could not load the playlist/);
   assert.deepEqual(app.names(), ["Existing"]);
   assert.deepEqual(app.storedNames(), ["Existing"]);
   await app.paste("Retry");
   assert.deepEqual(app.names(), ["Retry"]);
+  assert.equal(status.textContent, "");
 });
 
 test("an old completion cannot remove cancellation ownership from the current load", async () => {
@@ -181,7 +185,8 @@ test("failed persistence preserves existing channels, storage and playback", asy
   const pauseCount = app.video.pauseCount;
   const loadCount = app.video.loadCount;
   app.run('localStorage.setItem = () => { throw new Error("Storage quota exceeded"); }');
-  await assert.rejects(app.paste("Replacement"), /Storage quota exceeded/);
+  await app.paste("Replacement");
+  assert.match(app.elements.get("#playlistStatus").textContent, /Could not save the playlist/);
   assert.deepEqual(app.names(), ["Existing"]);
   assert.deepEqual(app.storedNames(), ["Existing"]);
   assert.equal(app.video.src, "https://example.com/Existing.mp4");
