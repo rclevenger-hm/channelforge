@@ -172,15 +172,19 @@ function parseM3u(text) {
   const lines = text.split(/\r?\n/);
   const channels = [];
   let pending = null;
+  let pendingIdName = "";
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
     if (!line) continue;
     if (line.startsWith("#EXTINF")) {
-      const attrs = parseAttributes(line);
+      const [metadata, title] = splitExtinf(line);
+      const attrs = parseAttributes(metadata);
+      // Keep the existing saved favorite IDs when a formerly truncated name is re-imported.
+      pendingIdName = cleanName(line.slice(line.lastIndexOf(",") + 1) || attrs["tvg-name"] || "Untitled");
       pending = {
         id: "",
-        name: cleanName(line.split(",").pop() || attrs["tvg-name"] || "Untitled"),
+        name: cleanName(title.trim() || attrs["tvg-name"] || "Untitled"),
         group: cleanName(attrs["group-title"] || "Ungrouped"),
         logo: safeHttpUrl(attrs["tvg-logo"] || ""),
         tvgId: attrs["tvg-id"] || "",
@@ -190,13 +194,24 @@ function parseM3u(text) {
     }
     if (/^https?:\/\//i.test(line) && pending) {
       pending.url = line;
-      pending.id = stableId(`${pending.name}|${pending.url}`);
+      pending.id = stableId(`${pendingIdName}|${pending.url}`);
       channels.push(pending);
       pending = null;
     }
   }
 
   return channels;
+}
+
+function splitExtinf(line) {
+  let quoted = false;
+  for (let index = 0; index < line.length; index += 1) {
+    if (line[index] === '"') quoted = !quoted;
+    if (!quoted && line[index] === ",") {
+      return [line.slice(0, index), line.slice(index + 1)];
+    }
+  }
+  return [line, ""];
 }
 
 function parseAttributes(line) {
