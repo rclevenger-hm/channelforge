@@ -33,6 +33,28 @@ const { chromium } = require('playwright');
       HTMLMediaElement.prototype.load = function () { this.dataset.resetCount = String(Number(this.dataset.resetCount || 0) + 1); };
     });
     await page.goto(`http://127.0.0.1:${server.address().port}`);
+    const importedNames = () => page.locator('.channel-copy strong').allTextContents();
+    await page.locator('#playlistText').fill('#EXTM3U\n#EXTINF:-1,Weather and Traffic\nhttps://example.com/news.mp4\n');
+    await page.getByRole('button', { name: 'Load Playlist' }).click();
+    await page.locator('.favorite-star[aria-label="Add Weather and Traffic to favorites"]').click();
+    await page.locator('#playlistText').fill([
+      '#EXTM3U',
+      '#EXTINF:-1 group-title="Local, Regional" tvg-name="Fallback, Name",News, Weather and Traffic',
+      'https://example.com/news.mp4',
+      '#EXTINF:-1 tvg-name="FM, HD",',
+      'https://example.com/radio.mp4',
+    ].join('\n'));
+    await page.getByRole('button', { name: 'Load Playlist' }).click();
+    assert.deepEqual(await importedNames(), ['FM, HD', 'News, Weather and Traffic']);
+    assert.ok(await page.locator('#groupFilter option').filter({ hasText: 'Local, Regional' }).count());
+    assert.equal(await page.locator('.favorite-star[aria-label="Remove News, Weather and Traffic from favorites"]').getAttribute('aria-pressed'), 'true');
+    await page.locator('#searchInput').fill('News, Weather');
+    assert.deepEqual(await importedNames(), ['News, Weather and Traffic']);
+    await page.locator('.channel-row').click();
+    assert.equal(await page.locator('#nowPlaying').textContent(), 'News, Weather and Traffic');
+    await page.reload();
+    assert.deepEqual(await importedNames(), ['FM, HD', 'News, Weather and Traffic']);
+    console.log('Chromium channel title, favorites and persistence checks passed.');
     const key = 'channelforge.public.channels.v1';
     const load = async (name, count) => {
       await page.locator('#playlistText').fill('');
@@ -77,28 +99,8 @@ const { chromium } = require('playwright');
     await page.evaluate(() => playlistRequests[3].reject(new Error('stale request')));
     await page.waitForTimeout(50);
     assert.deepEqual(await names(), ['Pasted']);
-    await page.locator('#playlistText').fill('#EXTM3U\n#EXTINF:-1,Weather and Traffic\nhttps://example.com/news.mp4\n');
-    await page.getByRole('button', { name: 'Load Playlist' }).click();
-    await page.locator('.favorite-star[aria-label="Add Weather and Traffic to favorites"]').click();
-    await page.locator('#playlistText').fill([
-      '#EXTM3U',
-      '#EXTINF:-1 group-title="Local, Regional" tvg-name="Fallback, Name",News, Weather and Traffic',
-      'https://example.com/news.mp4',
-      '#EXTINF:-1 tvg-name="FM, HD",',
-      'https://example.com/radio.mp4',
-    ].join('\n'));
-    await page.getByRole('button', { name: 'Load Playlist' }).click();
-    assert.deepEqual(await names(), ['FM, HD', 'News, Weather and Traffic']);
-    assert.ok(await page.locator('#groupFilter option').filter({ hasText: 'Local, Regional' }).count());
-    assert.equal(await page.locator('.favorite-star[aria-label="Remove News, Weather and Traffic from favorites"]').getAttribute('aria-pressed'), 'true');
-    await page.locator('#searchInput').fill('News, Weather');
-    assert.deepEqual(await names(), ['News, Weather and Traffic']);
-    await page.locator('.channel-row').click();
-    assert.equal(await page.locator('#nowPlaying').textContent(), 'News, Weather and Traffic');
-    await page.reload();
-    assert.deepEqual(await names(), ['FM, HD', 'News, Weather and Traffic']);
     assert.deepEqual(errors, []);
-    console.log('Chromium playlist overlap, Clear, playback reset, pasted replacement, and channel-title checks passed.');
+    console.log('Chromium playlist overlap, Clear, playback reset and pasted-replacement checks passed.');
   } finally {
     if (browser) await browser.close();
     server.closeAllConnections();
